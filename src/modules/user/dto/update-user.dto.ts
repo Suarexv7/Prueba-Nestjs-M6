@@ -1,13 +1,12 @@
-// src/dto/update-user.dto.ts
-
-import { PartialType } from '@nestjs/mapped-types';
-import { IsOptional, IsBoolean } from 'class-validator';
+// src/users/dto/update-user.dto.ts
+import { PartialType } from '@nestjs/swagger';
 import { CreateUserDto } from './create-user.dto';
+import { IsBoolean, IsOptional } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
-// PartialType toma todas las propiedades de CreateUserDto y las hace opcionales (Partial)
 export class UpdateUserDto extends PartialType(CreateUserDto) {
-  // Añadimos 'isActive' explícitamente ya que no está en CreateUserDto
+  @ApiPropertyOptional({ example: true, description: 'Estado activo del usuario' })
+  @IsBoolean()
   @IsOptional()
-  @IsBoolean({ message: 'isActive debe ser un valor booleano (true o false).' })
   isActive?: boolean;
 }

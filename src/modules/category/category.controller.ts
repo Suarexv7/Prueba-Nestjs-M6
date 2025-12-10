@@ -1,5 +1,4 @@
-// src/category/categories.controller.ts
-
+// src/categories/categories.controller.ts
 import {
   Controller,
   Get,
@@ -9,64 +8,104 @@ import {
   Param,
   Delete,
   UseGuards,
-  Query,
+  ParseUUIDPipe,
 } from '@nestjs/common';
-import { CategoriesService } from './category.service';
 import {
   ApiTags,
-  ApiBearerAuth,
   ApiOperation,
-  ApiQuery,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
 } from '@nestjs/swagger';
-
+import { CategoriesService } from './category.service';
+import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guards';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../user/entities/user.entity';
 
-// Asumimos DTOs: CreateCategoryDto, UpdateCategoryDto
-
-@ApiTags('Categories (Admin Only)')
+@ApiTags('Categorías')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN) // CRUD de Categorías solo para Admin
 @Controller('categories')
 export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Crear una nueva categoría' })
-  create(@Body() createDto) {
-    return this.categoriesService.create(createDto);
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Crear nueva categoría (Solo Admin)' })
+  @ApiResponse({
+    status: 201,
+    description: 'Categoría creada exitosamente',
+    example: {
+      success: true,
+      data: {
+        id: 'uuid',
+        name: 'Incidente de Hardware',
+        description: 'Problemas relacionados con hardware',
+        isActive: true,
+      },
+      message: 'Categoría creada exitosamente',
+    },
+  })
+  @ApiResponse({ status: 409, description: 'Ya existe una categoría con ese nombre' })
+  create(@Body() createCategoryDto: CreateCategoryDto) {
+    return this.categoriesService.create(createCategoryDto);
   }
 
   @Get()
-  @ApiOperation({ summary: 'Obtener todas las categorías' })
-  @ApiQuery({
-    name: 'isActive',
-    required: false,
-    type: Boolean,
-    description: 'Filtrar por estado activo',
+  @ApiOperation({ summary: 'Listar todas las categorías activas' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista de categorías',
+    example: {
+      success: true,
+      data: [
+        {
+          id: 'uuid',
+          name: 'Incidente de Hardware',
+          description: 'Problemas relacionados con hardware',
+          isActive: true,
+        },
+      ],
+      message: 'Operación exitosa',
+    },
   })
-  findAll(@Query('isActive') isActive: boolean) {
-    return this.categoriesService.findAll(isActive);
+  findAll() {
+    return this.categoriesService.findAll();
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Obtener categoría por ID' })
-  findOne(@Param('id') id: string) {
+  @ApiParam({ name: 'id', description: 'UUID de la categoría', type: 'string' })
+  @ApiResponse({ status: 200, description: 'Categoría encontrada' })
+  @ApiResponse({ status: 404, description: 'Categoría no encontrada' })
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoriesService.findOne(id);
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Actualizar categoría por ID' })
-  update(@Param('id') id: string, @Body() updateDto) {
-    return this.categoriesService.update(id, updateDto);
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Actualizar categoría (Solo Admin)' })
+  @ApiParam({ name: 'id', description: 'UUID de la categoría', type: 'string' })
+  @ApiResponse({ status: 200, description: 'Categoría actualizada exitosamente' })
+  @ApiResponse({ status: 404, description: 'Categoría no encontrada' })
+  @ApiResponse({ status: 409, description: 'Ya existe una categoría con ese nombre' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateCategoryDto: UpdateCategoryDto,
+  ) {
+    return this.categoriesService.update(id, updateCategoryDto);
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Eliminar categoría por ID' })
-  remove(@Param('id') id: string) {
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Desactivar categoría (Solo Admin)' })
+  @ApiParam({ name: 'id', description: 'UUID de la categoría', type: 'string' })
+  @ApiResponse({ status: 200, description: 'Categoría desactivada exitosamente' })
+  @ApiResponse({ status: 404, description: 'Categoría no encontrada' })
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoriesService.remove(id);
   }
 }

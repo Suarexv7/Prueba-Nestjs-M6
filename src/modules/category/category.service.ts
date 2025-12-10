@@ -1,48 +1,91 @@
-// src/category/categories.service.ts
-
-import { Injectable, NotFoundException } from '@nestjs/common';
+// src/categories/categories.service.ts
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Category } from './entities/category.entity';
-
-// Asumimos DTOs: CreateCategoryDto, UpdateCategoryDto
+import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
 
 @Injectable()
 export class CategoriesService {
   constructor(
     @InjectRepository(Category)
-    private categoryRepository: Repository<Category>,
+    private readonly categoryRepository: Repository<Category>,
   ) {}
 
-  async create(createDto): Promise<Category> {
-    const newCategory = this.categoryRepository.create(createDto);
-    return this.categoryRepository.save(newCategory);
-  }
+  async create(createCategoryDto: CreateCategoryDto) {
+    const { name, description } = createCategoryDto;
 
-  // Listar solo las categorías activas (para tickets) o todas (para Admin)
-  async findAll(isActive?: boolean): Promise<Category[]> {
-    const where = isActive !== undefined ? { isActive } : {};
-    return this.categoryRepository.find({ where });
-  }
+    // Verificar si el nombre ya existe
+    const existingCategory = await this.categoryRepository.findOne({
+      where: { name },
+    });
 
-  async findOne(id: string): Promise<Category> {
-    const category = await this.categoryRepository.findOne({ where: { id } });
-    if (!category) {
-      throw new NotFoundException(`Categoría con ID "${id}" no encontrada.`);
+    if (existingCategory) {
+      throw new ConflictException('Ya existe una categoría con ese nombre');
     }
-    return category;
-  }
 
-  async update(id: string, updateDto): Promise<Category> {
-    const category = await this.findOne(id);
-    Object.assign(category, updateDto);
+    // Crear categoría
+    const category = this.categoryRepository.create({
+      name,
+      description,
+    });
+
     return this.categoryRepository.save(category);
   }
 
-  async remove(id: string): Promise<void> {
-    const result = await this.categoryRepository.delete(id);
-    if (result.affected === 0) {
-      throw new NotFoundException(`Categoría con ID "${id}" no encontrada.`);
+  async findAll() {
+    return this.categoryRepository.find({
+      where: { isActive: true },
+      order: { name: 'ASC' },
+    });
+  }
+
+  async findOne(id: string) {
+    const category = await this.categoryRepository.findOne({
+      where: { id },
+    });
+
+    if (!category) {
+      throw new NotFoundException(`Categoría con ID ${id} no encontrada`);
     }
+
+    return category;
+  }
+
+  async update(id: string, updateCategoryDto: UpdateCategoryDto) {
+    const category = await this.findOne(id);
+
+    // Si se actualiza el nombre, verificar que no exista
+    if (updateCategoryDto.name && updateCategoryDto.name !== category.name) {
+      const existingCategory = await this.categoryRepository.findOne({
+        where: { name: updateCategoryDto.name },
+      });
+
+      if (existingCategory) {
+        throw new ConflictException('Ya existe una categoría con ese nombre');
+      }
+    }
+
+    // Actualizar categoría
+    Object.assign(category, updateCategoryDto);
+    return this.categoryRepository.save(category);
+  }
+
+  async remove(id: string) {
+    const category = await this.findOne(id);
+
+    // Soft delete
+    category.isActive = false;
+    await this.categoryRepository.save(category);
+
+    return {
+      message: 'Categoría desactivada correctamente',
+      id: category.id,
+    };
   }
 }

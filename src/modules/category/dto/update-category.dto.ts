@@ -1,4 +1,15 @@
+// src/categories/dto/update-category.dto.ts
 import { PartialType } from '@nestjs/swagger';
 import { CreateCategoryDto } from './create-category.dto';
+import { IsBoolean, IsOptional } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
-export class UpdateCategoryDto extends PartialType(CreateCategoryDto) {}
+export class UpdateCategoryDto extends PartialType(CreateCategoryDto) {
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Estado activo de la categoría',
+  })
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
+}

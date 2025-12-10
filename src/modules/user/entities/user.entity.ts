@@ -30,7 +30,7 @@ export class User {
 
   @Column({
     type: 'enum',
-    enum: 'UserRole',
+    enum: UserRole,
     default: UserRole.CLIENT,
   })
   role: UserRole;

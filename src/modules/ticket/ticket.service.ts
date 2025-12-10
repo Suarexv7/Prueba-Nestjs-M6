@@ -132,10 +132,8 @@ export class TicketsService {
     const ticket = await this.findOne(id);
     const { status } = updateStatusDto;
 
-    // Validar transición de estado
     this.validateStatusTransition(ticket.status, status);
 
-    // Si es técnico, validar que sea su ticket
     if (user.role === UserRole.TECHNICIAN) {
       const technician = await this.technicianRepository.findOne({
         where: { user: { id: user.id } },
@@ -156,7 +154,6 @@ export class TicketsService {
     const ticket = await this.findOne(id);
     const { technicianId } = assignDto;
 
-    // Verificar que el técnico existe
     const technician = await this.technicianRepository.findOne({
       where: { id: technicianId, isActive: true, availability: true },
     });
@@ -165,7 +162,6 @@ export class TicketsService {
       throw new NotFoundException('Técnico no encontrado o no disponible');
     }
 
-    // Validar que el técnico no tenga más de 5 tickets en progreso
     const inProgressCount = await this.ticketRepository.count({
       where: {
         technicianId,
@@ -205,5 +201,17 @@ export class TicketsService {
     const ticket = await this.findOne(id);
     await this.ticketRepository.remove(ticket);
     return { message: 'Ticket eliminado correctamente' };
+  }
+
+  private async getClientOrFail(clientId: string): Promise<Client> {
+    const client = await this.clientRepository.findOne({
+      where: { id: clientId },
+    });
+
+    if (!client) {
+      throw new NotFoundException('Cliente no encontrado');
+    }
+
+    return client;
   }
 }

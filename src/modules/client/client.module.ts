@@ -1,9 +1,15 @@
+// src/clients/clients.module.ts
 import { Module } from '@nestjs/common';
-import { ClientService } from './client.service';
-import { ClientController } from './client.controller';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClientsService } from './client.service';
+import { ClientsController } from './client.controller';
+import { Client } from './entities/client.entity';
+import { UsersModule } from '../user/user.module';
 
 @Module({
-  controllers: [ClientController],
-  providers: [ClientService],
+  imports: [TypeOrmModule.forFeature([Client]), UsersModule],
+  controllers: [ClientsController],
+  providers: [ClientsService],
+  exports: [ClientsService, TypeOrmModule],
 })
-export class ClientModule {}
+export class ClientsModule {}

@@ -1,16 +1,14 @@
 // src/users/users.service.ts
-
 import {
   Injectable,
   NotFoundException,
+  ConflictException,
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import * as bcrypt from 'bcrypt'; // Necesitas instalar: npm install bcryptjs @types/bcryptjs (si usas bcryptjs)
-
+import * as bcrypt from 'bcrypt';
 import { User } from './entities/user.entity';
-// Asegúrate de que estas rutas a tus DTOs sean correctas
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
@@ -21,54 +19,49 @@ export class UsersService {
     private readonly userRepository: Repository<User>,
   ) {}
 
-  /**
-   * Crea un nuevo usuario.
-   * La contraseña se hashea antes de guardarla.
-   */
-  async create(createDto: CreateUserDto): Promise<User> {
-    // 1. Verificar si el usuario ya existe (ej: por email único)
+  async create(createUserDto: CreateUserDto) {
+    const { email, password, name, role } = createUserDto;
+
+    // Verificar si el email ya existe
     const existingUser = await this.userRepository.findOne({
-      where: { email: createDto.email },
+      where: { email },
     });
+
     if (existingUser) {
-      throw new BadRequestException(
-        'El correo electrónico ya está registrado.',
-      );
+      throw new ConflictException('El email ya está registrado');
     }
 
-    // 2. Hashear la contraseña (Recomendado)
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash(createDto.password, saltRounds);
+    // Hash de la contraseña
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    // 3. Crear la entidad
-    const newUser = this.userRepository.create({
-      ...createDto,
-      password: hashedPassword, // Sobrescribir con la contraseña hasheada
+    // Crear usuario
+    const user = this.userRepository.create({
+      name,
+      email,
+      password: hashedPassword,
+      role,
     });
 
-    // 4. Guardar en la base de datos
-    return this.userRepository.save(newUser);
+    const savedUser = await this.userRepository.save(user);
+
+    // Excluir password de la respuesta
+    const { password: _, ...userWithoutPassword } = savedUser;
+    return userWithoutPassword;
   }
 
-  /**
-   * Obtiene todos los usuarios activos.
-   */
-  async findAll(): Promise<User[]> {
-    // Excluir la contraseña por seguridad
-    return this.userRepository.find({
-      where: { isActive: true },
-      select: ['id', 'name', 'email', 'role', 'isActive', 'createdAt'],
+  async findAll() {
+    const users = await this.userRepository.find({
+      select: ['id', 'name', 'email', 'role', 'isActive', 'createdAt', 'updatedAt'],
+      order: { createdAt: 'DESC' },
     });
+
+    return users;
   }
 
-  /**
-   * Obtiene un solo usuario por ID.
-   */
-  async findOne(id: string): Promise<User> {
-    // Excluir la contraseña por seguridad
+  async findOne(id: string) {
     const user = await this.userRepository.findOne({
-      where: { id, isActive: true },
-      select: ['id', 'name', 'email', 'role', 'isActive', 'createdAt'],
+      where: { id },
+      select: ['id', 'name', 'email', 'role', 'isActive', 'createdAt', 'updatedAt'],
     });
 
     if (!user) {
@@ -78,50 +71,69 @@ export class UsersService {
     return user;
   }
 
-  /**
-   * Obtiene un solo usuario por email (útil para la autenticación).
-   * Incluye la contraseña para la verificación.
-   */
-  async findByEmail(email: string): Promise<User> {
-    const user = await this.userRepository.findOne({
-      where: { email, isActive: true },
+  async findByEmail(email: string): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { email },
     });
+  }
+
+  async update(id: string, updateUserDto: UpdateUserDto) {
+    const user = await this.userRepository.findOne({ where: { id } });
 
     if (!user) {
-      throw new NotFoundException(`Usuario con email ${email} no encontrado`);
+      throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
     }
 
-    return user;
-  }
+    // Si se actualiza el email, verificar que no exista
+    if (updateUserDto.email && updateUserDto.email !== user.email) {
+      const existingUser = await this.userRepository.findOne({
+        where: { email: updateUserDto.email },
+      });
 
-  /**
-   * Actualiza un usuario por ID.
-   * Maneja el hasheo de la contraseña si es proporcionada.
-   */
-  async update(id: string, updateDto: UpdateUserDto): Promise<User> {
-    const user = await this.findOne(id); // Verifica que el usuario exista
-
-    // 1. Si se proporciona una nueva contraseña, hashearla
-    if (updateDto.password) {
-      const saltRounds = 10;
-      updateDto.password = await bcrypt.hash(updateDto.password, saltRounds);
+      if (existingUser) {
+        throw new ConflictException('El email ya está registrado');
+      }
     }
 
-    // 2. Fusionar los datos actualizados con la entidad existente
-    this.userRepository.merge(user, updateDto);
+    // Si se actualiza la contraseña, hashearla
+    if (updateUserDto.password) {
+      updateUserDto.password = await bcrypt.hash(updateUserDto.password, 10);
+    }
 
-    // 3. Guardar en la base de datos
-    return this.userRepository.save(user);
+    // Actualizar usuario
+    Object.assign(user, updateUserDto);
+    const updatedUser = await this.userRepository.save(user);
+
+    // Excluir password
+    const { password: _, ...userWithoutPassword } = updatedUser;
+    return userWithoutPassword;
   }
 
-  /**
-   * "Elimina" (desactiva) un usuario por ID.
-   */
-  async remove(id: string): Promise<User> {
-    const user = await this.findOne(id); // Verifica que el usuario exista y esté activo
+  async remove(id: string) {
+    const user = await this.findOne(id);
 
-    user.isActive = false; // Desactivar
+    // Soft delete - cambiar isActive a false
+    user.isActive = false;
+    await this.userRepository.save(user);
 
-    return this.userRepository.save(user);
+    return {
+      message: 'Usuario desactivado correctamente',
+      id: user.id,
+    };
+  }
+
+  async hardRemove(id: string) {
+    const user = await this.userRepository.findOne({ where: { id } });
+
+    if (!user) {
+      throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    }
+
+    await this.userRepository.remove(user);
+
+    return {
+      message: 'Usuario eliminado permanentemente',
+      id,
+    };
   }
 }

@@ -1,89 +1,116 @@
-// src/client/clients.service.ts
-
+// src/clients/clients.service.ts
 import {
   Injectable,
   NotFoundException,
+  ConflictException,
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Client } from './entities/client.entity';
-import { UsersService } from '../user/user.service'; // Necesario para crear el usuario asociado
-import { UserRole } from '../user/entities/user.entity';
-
-// Asumimos DTOs: CreateClientDto, UpdateClientDto
+import { User, UserRole } from '../user/entities/user.entity';
+import { CreateClientDto } from './dto/create-client.dto';
+import { UpdateClientDto } from './dto/update-client.dto';
 
 @Injectable()
 export class ClientsService {
   constructor(
     @InjectRepository(Client)
-    private clientRepository: Repository<Client>,
-    private usersService: UsersService,
+    private readonly clientRepository: Repository<Client>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
   ) {}
 
-  // Crear Cliente: Requiere crear primero el usuario asociado con rol CLIENT
-  async create(createDto): Promise<Client> {
-    const { name, contactEmail, password, ...clientData } = createDto;
+  async create(createClientDto: CreateClientDto) {
+    const { name, company, contactEmail, phone, userId } = createClientDto;
 
-    // 1. Crear el usuario con rol CLIENT
-    const newUser = await this.usersService.create({
-      name,
-      email: contactEmail,
-      password,
-      role: UserRole.CLIENT,
+    // Verificar que el usuario existe
+    const user = await this.userRepository.findOne({
+      where: { id: userId, isActive: true },
     });
 
-    // 2. Crear el Cliente vinculado
-    const newClient = this.clientRepository.create({
-      ...clientData,
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    // Verificar que el usuario tenga rol de cliente
+    if (user.role !== UserRole.CLIENT) {
+      throw new BadRequestException('El usuario debe tener rol de cliente');
+    }
+
+    // Verificar que el usuario no tenga ya un perfil de cliente
+    const existingClient = await this.clientRepository.findOne({
+      where: { user: { id: userId } },
+    });
+
+    if (existingClient) {
+      throw new ConflictException('El usuario ya tiene un perfil de cliente');
+    }
+
+    // Crear cliente
+    const client = this.clientRepository.create({
       name,
+      company,
       contactEmail,
-      user: newUser,
+      phone,
+      user,
     });
-
-    return this.clientRepository.save(newClient);
-  }
-
-  async findAll(): Promise<Client[]> {
-    return this.clientRepository.find({ relations: ['user'] });
-  }
-
-  async findOne(id: string): Promise<Client> {
-    const client = await this.clientRepository.findOne({
-      where: { id },
-      relations: ['user'],
-    });
-    if (!client) {
-      throw new NotFoundException(`Cliente con ID "${id}" no encontrado.`);
-    }
-    return client;
-  }
-
-  // La actualización del cliente también debería actualizar el usuario subyacente
-  async update(id: string, updateDto): Promise<Client> {
-    const client = await this.findOne(id);
-
-    Object.assign(client, updateDto);
-
-    // Si hay cambios en los campos del usuario (p. ej., name, email, password), usar UsersService
-    if (updateDto.name || updateDto.contactEmail || updateDto.password) {
-      await this.usersService.update(client.user.id, {
-        name: updateDto.name || client.user.name,
-        email: updateDto.contactEmail || client.user.email,
-        password: updateDto.password,
-      });
-    }
 
     return this.clientRepository.save(client);
   }
 
-  async remove(id: string): Promise<void> {
+  async findAll() {
+    return this.clientRepository.find({
+      where: { isActive: true },
+      relations: ['user'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findOne(id: string) {
+    const client = await this.clientRepository.findOne({
+      where: { id },
+      relations: ['user'],
+    });
+
+    if (!client) {
+      throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
+    }
+
+    return client;
+  }
+
+  async findByUserId(userId: string) {
+    const client = await this.clientRepository.findOne({
+      where: { user: { id: userId } },
+      relations: ['user'],
+    });
+
+    if (!client) {
+      throw new NotFoundException('Perfil de cliente no encontrado para este usuario');
+    }
+
+    return client;
+  }
+
+  async update(id: string, updateClientDto: UpdateClientDto) {
     const client = await this.findOne(id);
 
-    // Eliminar la entidad Client (CASCADE eliminará el User asociado si está configurado en TypeORM)
-    await this.clientRepository.delete(id);
+    // Actualizar cliente
+    Object.assign(client, updateClientDto);
+    return this.clientRepository.save(client);
+  }
 
-    // Si no hay CASCADE, se debería eliminar el usuario manualmente:
-    // await this.usersService.remove(client.user.id);
+  async remove(id: string) {
+    const client = await this.findOne(id);
+
+    // Soft delete
+    client.isActive = false;
+    await this.clientRepository.save(client);
+
+    return {
+      message: 'Cliente desactivado correctamente',
+      id: client.id,
+    };
   }
 }
